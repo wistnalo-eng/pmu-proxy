@@ -2081,6 +2081,21 @@ function renderBilan() {
   const wait = all.filter(a=>a.statut==='en_attente');
   const el = document.getElementById('bilan-content');
 
+  // ── 🔍 DIAGNOSTIC TEMPORAIRE : structure brute des rapports Quinté (à retirer après lecture) ──
+  const _qDiag = done.filter(a=>a.isQuinte && a.raps && a.raps.length).slice(0,3);
+  let _qDiagHtml = '';
+  if (_qDiag.length){
+    _qDiagHtml = `<div class="card" style="margin-bottom:14px;border:1px solid var(--red)">
+      <div style="font-size:12px;font-weight:700;color:var(--red);margin-bottom:8px">🔍 DIAGNOSTIC TEMPORAIRE — structure rapports Quinté (à retirer après lecture)</div>
+      ${_qDiag.map(a=>`<div style="font-size:9px;font-family:var(--mono);color:var(--muted);background:var(--sf);border-radius:6px;padding:8px;margin-bottom:6px;white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto">${a.date} ${a.course||''}\n${JSON.stringify(a.raps.map(r=>({t:r.t, ex:(r.r||[]).slice(0,3)})), null, 0)}</div>`).join('')}
+      <div style="font-size:9px;color:var(--muted)">${_qDiag.length} course(s) quinté avec rapports trouvée(s) sur ${done.filter(a=>a.isQuinte).length} course(s) quinté totale(s) dans le backtest.</div>
+    </div>`;
+  } else {
+    _qDiagHtml = `<div class="card" style="margin-bottom:14px;border:1px solid var(--red)">
+      <div style="font-size:12px;font-weight:700;color:var(--red)">🔍 DIAGNOSTIC — aucune course Quinté avec rapports trouvée dans le backtest (${done.filter(a=>a.isQuinte).length} course(s) quinté au total, isQuinte détecté mais raps absent ou vide).</div>
+    </div>`;
+  }
+
   // Calculer stats
   const stats = {
     // Simple Gagnant par cheval
@@ -2350,7 +2365,7 @@ function renderBilan() {
 
   if(!done.length && !wait.length){
     h+='<div style="text-align:center;padding:40px 0;color:var(--muted);font-size:13px">Aucune analyse encore.<br/>Lancez un scan dans l\'onglet 🎯 ou un backtest ci-dessus</div>';
-    el.innerHTML=h; return;
+    el.innerHTML=_qDiagHtml+h; return;
   }
 
   // ── VUE D'ENSEMBLE (style BetMines) ──
@@ -3081,7 +3096,7 @@ function renderBilan() {
   }
 
   h+=`<button class="btn btn-ghost" style="margin-top:8px;margin-bottom:80px" onclick="effacerHistorique()">Effacer l'historique</button>`;
-  el.innerHTML=h;
+  el.innerHTML=_qDiagHtml+h;
 }
 
 function effacerHistorique(){
