@@ -872,6 +872,30 @@ function updateAnalyse() {
   });
   _panel.sort((x,y)=>x.ts-y.ts);
   window.__PANEL=_panel;
+
+  // ── Volume par mois calendaire (C1 5-7pts, toutes cotes) — années pleines 2022-2025 ──
+  const MOIS_NOMS=['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'];
+  const volMoisYr={}; for(let m=0;m<12;m++) volMoisYr[m]={};
+  _panel.forEach(r=>{ const d=new Date(r.ts); const m=d.getMonth(); if(!volMoisYr[m][r.yr]) volMoisYr[m][r.yr]=0; volMoisYr[m][r.yr]++; });
+  const FULL_YEARS=['2022','2023','2024','2025'];
+  const volRows=MOIS_NOMS.map((nom,m)=>{
+    const yrsPresent=FULL_YEARS.filter(y=>volMoisYr[m][y]!==undefined);
+    const tot=yrsPresent.reduce((s,y)=>s+volMoisYr[m][y],0);
+    const avg=yrsPresent.length?tot/yrsPresent.length:0;
+    const c2026=volMoisYr[m]['2026']||0;
+    return {m,nom,tot,avg,n:yrsPresent.length,c2026};
+  });
+  const maxAvg=Math.max(...volRows.map(r=>r.avg),1);
+  const volTableRows=volRows.map(r=>{
+    const barW=Math.round(r.avg/maxAvg*100);
+    const isLow=r.avg>0 && r.avg<maxAvg*0.6;
+    return `<div style="display:grid;grid-template-columns:0.6fr 2fr 0.6fr 0.5fr;gap:6px;align-items:center;padding:5px 0;font-size:11px">
+      <div style="font-weight:700;color:${isLow?'var(--orange)':'var(--gold)'}">${r.nom}</div>
+      <div style="background:var(--border);border-radius:4px;height:14px;position:relative;overflow:hidden"><div style="height:100%;width:${barW}%;background:${isLow?'var(--orange)':'var(--gold)'}"></div></div>
+      <div style="font-family:var(--mono);text-align:right">${r.avg.toFixed(0)}/an</div>
+      <div style="font-family:var(--mono);color:var(--muted);text-align:right">${r.c2026?r.c2026:'—'}</div>
+    </div>`;
+  }).join('');
   const _pb=(window.__PSTATE&&window.__PSTATE.bet)||'C1_P';
   const _pf=(window.__PSTATE&&window.__PSTATE.fixe)||false;
   const _pp=(window.__PSTATE&&window.__PSTATE.pct)||2;
@@ -879,6 +903,13 @@ function updateAnalyse() {
 
   el.innerHTML = `
     <div id="panel-root"></div>
+    <div class="card" style="margin-top:14px">
+      <div style="font-size:13px;font-weight:600;margin-bottom:4px">📅 Volume par mois — C1 5-7 pts (toutes cotes)</div>
+      <div style="font-size:11px;color:var(--dim);margin-bottom:10px;line-height:1.5">Moyenne sur années pleines (2022-2025). Colonne droite = courses vues en 2026 ce mois-là (partiel, année en cours). Juillet ${new Date().getFullYear()==2026?'2026 ':''}n'est pas terminé — un faible volume ce mois-ci peut juste être normal, pas un signal.</div>
+      <div style="display:grid;grid-template-columns:0.6fr 2fr 0.6fr 0.5fr;gap:6px;font-size:9px;color:var(--muted);font-weight:600;padding-bottom:4px;border-bottom:1px solid var(--border);margin-bottom:2px"><div>Mois</div><div></div><div style="text-align:right">Moy/an</div><div style="text-align:right">2026</div></div>
+      ${volTableRows}
+      <div style="font-size:9px;color:var(--muted);margin-top:8px;font-style:italic">🟠 = mois sous 60% du pic. Le trot attelé ralentit en été (moins de réunions/partants), donc juillet-août plus creux est probablement structurel, pas une anomalie.</div>
+    </div>
     <div class="card" style="margin-top:14px">
       <div style="font-size:13px;font-weight:600;margin-bottom:4px">Poche valeur — cote 4-10, par année <span style="font-size:11px;color:var(--muted);font-weight:400">(test de robustesse)</span></div>
       <div style="font-size:11px;color:var(--muted);margin-bottom:12px">C1 à 5-7 pts ET cote gagnante entre 4 et 10. Si cette poche reste positive en 2025, l'edge est indépendant du régime favori.</div>
