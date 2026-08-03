@@ -899,7 +899,8 @@ function updateAnalyse() {
   const _pb=(window.__PSTATE&&window.__PSTATE.bet)||'C1_P';
   const _pf=(window.__PSTATE&&window.__PSTATE.fixe)||false;
   const _pp=(window.__PSTATE&&window.__PSTATE.pct)||2;
-  window.__PSTATE={bet:_pb,fixe:_pf,pct:_pp,years:{'2022':1,'2023':1,'2024':1,'2025':1,'2026':1},vedette:1,lambda:1,cotes:{lt25:1,'25_4':1,'4_6':1,'6_10':1,gt10:1},parts:{'8_11':1,'12_14':1,'15p':1}};
+  const _pv=(window.__PSTATE&&window.__PSTATE.view)||'reel';
+  window.__PSTATE={bet:_pb,fixe:_pf,pct:_pp,view:_pv,years:{'2022':1,'2023':1,'2024':1,'2025':1,'2026':1},vedette:1,lambda:1,cotes:{lt25:1,'25_4':1,'4_6':1,'6_10':1,gt10:1},parts:{'8_11':1,'12_14':1,'15p':1}};
 
   el.innerHTML = `
     <div id="panel-root"></div>
@@ -1046,6 +1047,7 @@ function pAllYears(){ const S=window.__PSTATE; if(!S)return; const YS=['2022','2
 function pSetFixe(v){ if(!window.__PSTATE)return; window.__PSTATE.fixe=v; renderPanel(); }
 function pSetPct(v){ if(!window.__PSTATE)return; window.__PSTATE.pct=v; renderPanel(); }
 function pSetBet(v){ if(!window.__PSTATE)return; window.__PSTATE.bet=v; renderPanel(); }
+function pSetView(v){ if(!window.__PSTATE)return; window.__PSTATE.view=v; renderPanel(); }
 
 function renderPanel(){
   const root=document.getElementById('panel-root'); if(!root||!window.__PANEL||!window.__PSTATE) return;
@@ -1075,10 +1077,53 @@ function renderPanel(){
   const roi=played?(sumNet/played*100):0;
   const growth=(cap-cap0)/cap0*100;
   let peak=cap0,maxdd=0; traj.forEach(v=>{ if(v>peak)peak=v; const dd=peak>0?(peak-v)/peak*100:0; if(dd>maxdd)maxdd=dd; });
-  const W=320,H=110, mn=Math.min(...traj), mx=Math.max(...traj), rng=(mx-mn)||1;
-  const pts=traj.map((v,i)=>`${(i/(traj.length-1||1)*W).toFixed(1)},${(H-(v-mn)/rng*H).toFixed(1)}`).join(' ');
-  const chartCol=cap>=cap0?'#2fbf71':'#e5484d';
-  const svg=played?`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:120px;margin-top:6px" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${chartCol}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`:'<div style="text-align:center;color:var(--muted);font-size:12px;padding:30px 0">Aucun pari jouable avec ces filtres</div>';
+  const W=320,H=110;
+  const view=S.view||'reel';
+  let svg, extraInfo='';
+
+  if(view==='distrib' && played>=5){
+    // ── Monte Carlo : N trajectoires aléatoires tirées selon la vraie réussite/rapport ──
+    const p=wins/played, rWin=rapMoy;
+    const nSims=50, nSteps=played;
+    const sims=[];
+    for(let s=0;s<nSims;s++){
+      let c=cap0; const path=[cap0];
+      for(let i=0;i<nSteps;i++){
+        const win=Math.random()<p;
+        const v=win?(rWin-1):-1;
+        const stake=S.fixe?cap0*pct:c*pct;
+        c+=stake*v; if(c<0)c=0;
+        path.push(c);
+      }
+      sims.push(path);
+    }
+    const finals=sims.map(p=>p[p.length-1]).sort((a,b)=>a-b);
+    const pctl=q=>finals[Math.min(finals.length-1,Math.floor(q*finals.length))];
+    const p10=pctl(0.10), p50=pctl(0.50), p90=pctl(0.90);
+    // Médiane point par point (pour tracer une ligne médiane lisible)
+    const medPath=[]; for(let i=0;i<=nSteps;i++){ const vals=sims.map(s=>s[i]).sort((a,b)=>a-b); medPath.push(vals[Math.floor(vals.length/2)]); }
+    // Espérance arithmétique théorique (fermée), pour comparaison avec la médiane simulée
+    const roiF=(p*rWin)-1;
+    const esperance = S.fixe ? cap0*(1+nSteps*pct*roiF) : cap0*Math.pow(1+pct*roiF, nSteps);
+    const allVals=sims.flat();
+    const mn=Math.min(...allVals), mx=Math.max(...allVals), rng=(mx-mn)||1;
+    const toPts=path=>path.map((v,i)=>`${(i/(path.length-1||1)*W).toFixed(1)},${(H-(v-mn)/rng*H).toFixed(1)}`).join(' ');
+    const cloud=sims.map(path=>`<polyline points="${toPts(path)}" fill="none" stroke="#8b8b8b" stroke-width="1" stroke-opacity="0.25" vector-effect="non-scaling-stroke"/>`).join('');
+    const medCol=p50>=cap0?'#2fbf71':'#e5484d';
+    svg=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:120px;margin-top:6px" preserveAspectRatio="none">${cloud}<polyline points="${toPts(medPath)}" fill="none" stroke="${medCol}" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
+    extraInfo=`<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;text-align:center;margin-top:8px;font-size:10px">
+      <div><div style="font-family:var(--mono);font-weight:700;color:var(--red)">${Math.round(p10)}€</div><div style="color:var(--muted)">10e percentile</div></div>
+      <div><div style="font-family:var(--mono);font-weight:700;color:${medCol}">${Math.round(p50)}€</div><div style="color:var(--muted)">médiane (typique)</div></div>
+      <div><div style="font-family:var(--mono);font-weight:700;color:var(--green)">${Math.round(p90)}€</div><div style="color:var(--muted)">90e percentile</div></div>
+    </div>
+    <div style="font-size:10px;color:var(--muted);text-align:center;margin-top:6px;font-style:italic">Espérance théorique (moyenne) : ${Math.round(esperance)}€ — souvent bien au-dessus de la médiane. ${nSims} scénarios simulés sur ${nSteps} paris, même réussite/rapport que ta sélection.</div>`;
+  } else {
+    const mn=Math.min(...traj), mx=Math.max(...traj), rng=(mx-mn)||1;
+    const pts=traj.map((v,i)=>`${(i/(traj.length-1||1)*W).toFixed(1)},${(H-(v-mn)/rng*H).toFixed(1)}`).join(' ');
+    const chartCol=cap>=cap0?'#2fbf71':'#e5484d';
+    svg=played?`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:120px;margin-top:6px" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${chartCol}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`:'<div style="text-align:center;color:var(--muted);font-size:12px;padding:30px 0">Aucun pari jouable avec ces filtres</div>';
+    if(view==='distrib' && played<5) extraInfo='<div style="font-size:10px;color:var(--muted);text-align:center;margin-top:6px">Pas assez de paris (min. 5) pour simuler une distribution.</div>';
+  }
 
   const betLabels={C1_G:'C1 gagnant',C2_G:'C2 gagnant',C3_G:'C3 gagnant',C1_P:'C1 placé',C2_P:'C2 placé',C3_P:'C3 placé',CG_12:'Couplé gagnant 1-2',CG_13:'Couplé gagnant 1-3',CG_23:'Couplé gagnant 2-3',CP_12:'Couplé placé 1-2',CP_13:'Couplé placé 1-3',CP_23:'Couplé placé 2-3'};
   const betSel=`<select onchange="pSetBet(this.value)" style="width:100%;padding:10px;font-size:14px;border-radius:8px;border:1px solid var(--border);background:var(--sf);color:var(--text);-webkit-appearance:none;appearance:none">${Object.keys(betLabels).map(k=>`<option value="${k}"${k===bk?' selected':''}>${betLabels[k]}</option>`).join('')}</select>`;
@@ -1091,6 +1136,7 @@ function renderPanel(){
   const pTog2=Object.keys(pL).map(k=>pPill(S.parts[k],pL[k],`pTog('parts','${k}')`)).join('');
   const sTog=pPill(S.fixe,'Mise fixe',`pSetFixe(true)`)+pPill(!S.fixe,'% BK composé',`pSetFixe(false)`);
   const pctTog=[1,2,3,4,5].map(v=>pPill(S.pct===v,v+'%',`pSetPct(${v})`)).join('');
+  const vTog=pPill(view==='reel','Trajectoire réelle',`pSetView('reel')`)+pPill(view==='distrib','Distribution (Monte Carlo)',`pSetView('distrib')`);
   const lbl='font-size:10px;color:var(--muted);margin:8px 0 3px;font-weight:600;letter-spacing:0.04em';
 
   root.innerHTML=`<div class="card">
@@ -1109,7 +1155,9 @@ function renderPanel(){
       <div style="background:var(--sf);border-radius:8px;padding:11px;border:1px solid var(--gold)"><div style="font-family:var(--mono);font-size:19px;font-weight:700;color:${roi>=0?'var(--green)':'var(--red)'}">${roi>=0?'+':''}${roi.toFixed(1)}%</div><div style="font-size:9px;color:var(--muted)">ROI flat</div></div>
     </div>
     <div style="font-size:11px;color:var(--dim);text-align:center;margin-bottom:2px">${played} paris · ${rows.length} filtré · base ${P.length} · ${cap0}€ → <b style="color:${cap>=cap0?'var(--green)':'var(--red)'}">${Math.round(cap)}€</b> (${growth>=0?'+':''}${growth.toFixed(0)}%) · DD ${maxdd.toFixed(0)}%</div>
+    <div style="${lbl}">VUE</div><div>${vTog}</div>
     ${svg}
+    ${extraInfo}
   </div>`;
 }
 
