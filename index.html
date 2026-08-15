@@ -868,7 +868,7 @@ function updateAnalyse() {
     let cb; if(cote<2.5)cb='lt25'; else if(cote<4)cb='25_4'; else if(cote<6)cb='4_6'; else if(cote<10)cb='6_10'; else cb='gt10';
     let pb; if(fs<=11)pb='8_11'; else if(fs<=14)pb='12_14'; else pb='15p';
     const b={}; PBETS.forEach(k=>{ b[k]=betMult(a,k); });
-    _panel.push({ts:parseDate(a.date),yr,star,cb,pb,b});
+    _panel.push({ts:parseDate(a.date),yr,star,cb,pb,scp,b});
   });
   _panel.sort((x,y)=>x.ts-y.ts);
   window.__PANEL=_panel;
@@ -900,7 +900,7 @@ function updateAnalyse() {
   const _pf=(window.__PSTATE&&window.__PSTATE.fixe)||false;
   const _pp=(window.__PSTATE&&window.__PSTATE.pct)||2;
   const _pv=(window.__PSTATE&&window.__PSTATE.view)||'reel';
-  window.__PSTATE={bet:_pb,fixe:_pf,pct:_pp,view:_pv,years:{'2022':1,'2023':1,'2024':1,'2025':1,'2026':1},vedette:1,lambda:1,cotes:{lt25:1,'25_4':1,'4_6':1,'6_10':1,gt10:1},parts:{'8_11':1,'12_14':1,'15p':1}};
+  window.__PSTATE={bet:_pb,fixe:_pf,pct:_pp,view:_pv,years:{'2022':1,'2023':1,'2024':1,'2025':1,'2026':1},vedette:1,lambda:1,cotes:{lt25:1,'25_4':1,'4_6':1,'6_10':1,gt10:1},parts:{'8_11':1,'12_14':1,'15p':1},pts:{'5':1,'6':1,'7':1}};
 
   el.innerHTML = `
     <div id="panel-root"></div>
@@ -1044,6 +1044,7 @@ function pPill(active,label,onclick){ return `<button onclick="${onclick}" style
 function pTog(cat,key){ const S=window.__PSTATE; if(!S)return; S[cat][key]=S[cat][key]?0:1; renderPanel(); }
 function pTogK(key){ const S=window.__PSTATE; if(!S)return; S[key]=S[key]?0:1; renderPanel(); }
 function pAllYears(){ const S=window.__PSTATE; if(!S)return; const YS=['2022','2023','2024','2025','2026']; const all=YS.every(y=>S.years[y]); YS.forEach(y=>S.years[y]=all?0:1); renderPanel(); }
+function pAllPts(){ const S=window.__PSTATE; if(!S)return; const PS=['5','6','7']; const all=PS.every(k=>S.pts[k]); PS.forEach(k=>S.pts[k]=all?0:1); renderPanel(); }
 function pSetFixe(v){ if(!window.__PSTATE)return; window.__PSTATE.fixe=v; renderPanel(); }
 function pSetPct(v){ if(!window.__PSTATE)return; window.__PSTATE.pct=v; renderPanel(); }
 function pSetBet(v){ if(!window.__PSTATE)return; window.__PSTATE.bet=v; renderPanel(); }
@@ -1059,6 +1060,7 @@ function renderPanel(){
     if(!r.star && !S.lambda) return false;
     if(!S.cotes[r.cb]) return false;
     if(!S.parts[r.pb]) return false;
+    if(!S.pts[String(r.scp)]) return false;
     return true;
   });
   // Stats du pari sélectionné (v = net : rap-1 si gagné, -1 si perdu, null si non jouable)
@@ -1134,6 +1136,7 @@ function renderPanel(){
   const cTog=Object.keys(cL).map(k=>pPill(S.cotes[k],cL[k],`pTog('cotes','${k}')`)).join('');
   const pL={'8_11':'8-11','12_14':'12-14','15p':'15+'};
   const pTog2=Object.keys(pL).map(k=>pPill(S.parts[k],pL[k],`pTog('parts','${k}')`)).join('');
+  const ptsTog=['5','6','7'].map(k=>pPill(S.pts[k],k+' pts',`pTog('pts','${k}')`)).join('')+pPill(['5','6','7'].every(k=>S.pts[k]),'Tous',`pAllPts()`);
   const sTog=pPill(S.fixe,'Mise fixe',`pSetFixe(true)`)+pPill(!S.fixe,'% BK composé',`pSetFixe(false)`);
   const pctTog=[1,2,3,4,5].map(v=>pPill(S.pct===v,v+'%',`pSetPct(${v})`)).join('');
   const vTog=pPill(view==='reel','Trajectoire réelle',`pSetView('reel')`)+pPill(view==='distrib','Distribution (Monte Carlo)',`pSetView('distrib')`);
@@ -1143,6 +1146,7 @@ function renderPanel(){
     <div style="font-size:14px;font-weight:700;color:var(--gold);margin-bottom:4px">🎛️ Tableau de bord</div>
     <div style="font-size:10px;color:var(--muted);margin-bottom:6px">5-7 pts · filtres en temps réel</div>
     <div style="${lbl}">TYPE DE PARI</div>${betSel}
+    <div style="${lbl}">POINTS (score C1)</div><div>${ptsTog}</div>
     <div style="${lbl}">ANNÉES</div><div>${yTog}</div>
     <div style="${lbl}">DRIVER (du C1)</div><div>${dTog}</div>
     <div style="${lbl}">COTE GAGNANT (du C1)</div><div>${cTog}</div>
@@ -1866,6 +1870,10 @@ function renderScan2Results() {
   }
   const ecartBadge=k=>{ const e=ecart[k]; if(!e||!e.fire) return ''; return `<span title="Écart en cours ${e.curEcart} ≥ écart moyen ${e.avgEcart.toFixed(1)}" style="margin-left:5px;font-size:12px">⚠️</span>`; };
   const lambdaBadge=(p,course)=>{ const driver=(p.driver||p.nomJockey||'').toLowerCase(); if(!driver) return ''; const yr=yearFromCourse(course); const isStar=getTopDrivers(yr).some(d=>driver.includes(d)); return isStar?'':'<span title="Driver lambda (hors top-LeTrot)" style="margin-left:5px;font-size:12px">💚</span>'; };
+  // Le SEUL critère qui bouge dans la journée (odds live) = "Favori du marché" (le + lourd du modèle, q:0.57)
+  const isFav=p=>!!(p.dernierRapportReference?.favoris||p.dernierRapportDirect?.favoris);
+  const riseBadge=p=>{ const t=Math.round(p.total); if(t===4 && !isFav(p)) return '<span title="4pts, pas encore favori — s\'il le devient avant le départ, il entre dans la fenêtre 5-7. À re-vérifier près du départ." style="margin-left:5px;font-size:12px">⏳</span>'; return ''; };
+  const fragileBadge=p=>{ const t=Math.round(p.total); if(t===5 && isFav(p)) return '<span title="5pts porté par le statut favori — s\'il le perd avant le départ, il retombe à 4 et sort de la fenêtre. À re-vérifier près du départ." style="margin-left:5px;font-size:12px">📉</span>'; return ''; };
   let ecRows=''; for(let k=9;k>=2;k--){ const e=ecart[k]; if(!e||!e.n) continue; const col=e.fire?'var(--orange)':'var(--muted)'; ecRows+=`<div style="display:grid;grid-template-columns:0.7fr 1fr 1fr 1fr 1.1fr;gap:5px;font-size:11px;text-align:center;padding:6px 0;border-bottom:1px solid var(--border);align-items:center"><div style="text-align:left;font-weight:700">${k} pts</div><div style="font-family:var(--mono)">${Math.round(e.taux*100)}%</div><div style="font-family:var(--mono)">${e.coteMoy.toFixed(2)}</div><div style="font-family:var(--mono)">${e.avgEcart.toFixed(1)}</div><div style="font-family:var(--mono);font-weight:700;color:${col}">${e.curEcart}${e.fire?' ⚠️':''}${e.n<20?' ·n'+e.n:''}</div></div>`; }
   if(ecRows){
     h+=`<div class="card" style="margin-bottom:20px">
@@ -1897,7 +1905,7 @@ function renderScan2Results() {
           <div style="width:28px;height:28px;border-radius:6px;background:${cols[i]}25;color:${cols[i]};display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-weight:700;font-size:14px;margin:0 auto 5px">${num}</div>
           <div style="font-weight:700;font-size:11px;line-height:1.2;margin-bottom:2px">${p.nom||'—'}</div>
           <div style="font-size:10px;color:var(--muted);margin-bottom:4px">${p.driver||p.nomJockey||''}</div>
-          <div style="font-family:var(--mono);font-weight:700;font-size:16px;color:${cols[i]}">${p.total}${i===0?ecartBadge(Math.round(p.total))+lambdaBadge(p,course):''}</div>
+          <div style="font-family:var(--mono);font-weight:700;font-size:16px;color:${cols[i]}">${p.total}${i===0?ecartBadge(Math.round(p.total))+lambdaBadge(p,course)+riseBadge(p)+fragileBadge(p):''}</div>
           <div style="font-size:9px;color:var(--muted)">pts</div>
         </div>`;
       });
@@ -1916,7 +1924,7 @@ function renderScan2Results() {
               <div style="font-size:10px;color:var(--muted)">${p.driver||p.nomJockey||''}${p.entraineur?' · '+p.entraineur:''}</div>
               <div class="pbar"><div class="pbar-fill" style="width:${Math.min(100,(p.total/9)*100)}%;background:${col}"></div></div>
             </div>
-            <div style="font-family:var(--mono);font-weight:700;font-size:16px;color:${col};flex-shrink:0">${p.total}<span style="font-size:9px;color:var(--muted)">pts</span>${i===0?ecartBadge(Math.round(p.total))+lambdaBadge(p,course):''}</div>
+            <div style="font-family:var(--mono);font-weight:700;font-size:16px;color:${col};flex-shrink:0">${p.total}<span style="font-size:9px;color:var(--muted)">pts</span>${i===0?ecartBadge(Math.round(p.total))+lambdaBadge(p,course)+riseBadge(p)+fragileBadge(p):''}</div>
             <span style="color:var(--muted);font-size:11px;margin-left:4px">▼</span>
           </div>
           <div class="cheval-pts hidden">
