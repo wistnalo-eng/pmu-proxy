@@ -873,6 +873,37 @@ function updateAnalyse() {
   _panel.sort((x,y)=>x.ts-y.ts);
   window.__PANEL=_panel;
 
+  // ── Bilan C1 à 4 pts (hors fenêtre 5-7) : lambda vs vedette, par année et par cote ──
+  const b4Acc=()=>({c:0,p:0,g:0});
+  const b4 = { lamb:b4Acc(), star:b4Acc(), ref57:b4Acc(), yr:{}, cote:{} };
+  coteBuckets.forEach(b=>b4.cote[b.key]=b4Acc());
+  done.forEach(a=>{
+    const c1=(a.top3||[])[0]; if(!c1||c1.score==null) return;
+    const sc=Math.round(c1.score);
+    const isStar=critOf(a,c1.numero).includes('Driver top LeTrot');
+    const cote=c1.cote; if(!cote||cote<=0) return;
+    const v=betMult(a,'C1_P'); if(v===null||v===undefined) return;   // même règle que le tableau de bord
+    const add=(g)=>{ g.c++; if(v!==-1){ g.p++; g.g+=(v+1); } };
+    if(sc===4 && !isStar){
+      add(b4.lamb);
+      const ym=(a.date||'').match(/\/(\d{4})$/); const yr=ym?ym[1]:'?';
+      if(!b4.yr[yr]) b4.yr[yr]=b4Acc(); add(b4.yr[yr]);
+      add(b4.cote[coteBucketOf(cote).key]);
+    } else if(sc===4 && isStar){ add(b4.star); }
+    else if(sc>=5 && sc<=7 && !isStar){ add(b4.ref57); }
+  });
+  const b4Row=(label,g,extra)=>{
+    if(!g||!g.c) return `<div style="display:grid;grid-template-columns:1.1fr 0.8fr 0.9fr 1fr 1fr;gap:4px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;text-align:center;align-items:center"><div style="text-align:left;font-weight:700">${label}</div><div style="color:var(--muted)">0</div><div>—</div><div>—</div><div>—</div></div>`;
+    const taux=Math.round(g.p/g.c*100), rap=g.p?g.g/g.p:0, roi=(g.g-g.c)/g.c*100, thin=g.c<20;
+    const col=thin?'var(--muted)':(roi>3?'var(--green)':(roi>=0?'var(--orange)':'var(--red)'));
+    return `<div style="display:grid;grid-template-columns:1.1fr 0.8fr 0.9fr 1fr 1fr;gap:4px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12px;text-align:center;align-items:center"><div style="text-align:left;font-weight:700;color:var(--gold)">${label}${extra||''}</div><div style="font-family:var(--mono);color:var(--muted)">${g.c}</div><div style="font-family:var(--mono)">${taux}%</div><div style="font-family:var(--mono)">${rap.toFixed(2)}€</div><div style="font-family:var(--mono);font-weight:700;color:${col}">${roi>=0?'+':''}${roi.toFixed(1)}%${thin?' ⚠️':''}</div></div>`;
+  };
+  const b4Hdr=(first)=>`<div style="display:grid;grid-template-columns:1.1fr 0.8fr 0.9fr 1fr 1fr;gap:4px;font-size:9px;color:var(--muted);font-weight:600;text-align:center;border-bottom:2px solid var(--border);padding-bottom:5px"><div style="text-align:left">${first}</div><div>Paris</div><div>Réussite</div><div>Rapport</div><div>ROI</div></div>`;
+  const b4Years=Object.keys(b4.yr).sort();
+  const b4YearRows=b4Years.map(y=>b4Row(y,b4.yr[y])).join('')+b4Row('TOTAL',b4.lamb);
+  const b4CoteRows=coteBuckets.map(b=>b4Row(b.key,b4.cote[b.key])).join('');
+  const b4CompRows=b4Row('4 pts lambda',b4.lamb)+b4Row('4 pts vedette',b4.star)+b4Row('5-7 pts lambda (réf.)',b4.ref57);
+
   // ── Volume par mois calendaire (C1 5-7pts, toutes cotes) — années pleines 2022-2025 ──
   const MOIS_NOMS=['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'];
   const volMoisYr={}; for(let m=0;m<12;m++) volMoisYr[m]={};
@@ -904,6 +935,20 @@ function updateAnalyse() {
 
   el.innerHTML = `
     <div id="panel-root"></div>
+    <div class="card" style="margin-top:14px">
+      <div style="font-size:13px;font-weight:600;margin-bottom:4px">🔎 Bilan — C1 à 4 pts · driver lambda <span style="font-size:11px;color:var(--muted);font-weight:400">(C1 placé, mise 1€)</span></div>
+      <div style="font-size:11px;color:var(--dim);margin-bottom:10px;line-height:1.5">C1 dont le score final est de <b>4 pts</b> (juste sous ta fenêtre 5-7), toutes cotes confondues. Même règle de calcul que le tableau de bord : un placé sans rapport enregistré est ignoré.</div>
+      <div style="font-size:11px;font-weight:700;color:var(--gold);margin:4px 0 2px">Par année</div>
+      ${b4Hdr('Année')}
+      ${b4YearRows}
+      <div style="font-size:11px;font-weight:700;color:var(--gold);margin:14px 0 2px">Par tranche de cote (toutes années)</div>
+      ${b4Hdr('Cote C1')}
+      ${b4CoteRows}
+      <div style="font-size:11px;font-weight:700;color:var(--gold);margin:14px 0 2px">Comparaison</div>
+      ${b4Hdr('Groupe')}
+      ${b4CompRows}
+      <div style="font-size:10px;color:var(--muted);margin-top:10px;font-style:italic">⚠️ = moins de 20 paris (bruit). Le score du backtest est celui du dernier instant connu avant la course : un C1 à 4 pts ici n'a pas « basculé » à 5 avant le départ.</div>
+    </div>
     <div class="card" style="margin-top:14px">
       <div style="font-size:13px;font-weight:600;margin-bottom:4px">📅 Volume par mois — C1 5-7 pts (toutes cotes)</div>
       <div style="font-size:11px;color:var(--dim);margin-bottom:10px;line-height:1.5">Moyenne sur années pleines (2022-2025). Colonne droite = courses vues en 2026 ce mois-là (partiel, année en cours). Juillet ${new Date().getFullYear()==2026?'2026 ':''}n'est pas terminé — un faible volume ce mois-ci peut juste être normal, pas un signal.</div>
