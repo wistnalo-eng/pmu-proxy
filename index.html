@@ -1319,7 +1319,69 @@ function renderSuivi(){
   } else {
     html += `<div style="margin-top:20px;text-align:center;color:var(--muted);font-size:12px">Aucune course enregistrée. Ajoute la première course qualifiante ci-dessus.</div>`;
   }
-  el.innerHTML=html;
+  el.innerHTML='<div id="paper-auto" style="margin-top:14px"></div>'+html;
+  loadPaperAuto();
+}
+
+// ══════════════════════════════════════════════════════
+//  PAPER TRADING AUTOMATIQUE (paris enregistrés par le serveur, api/alerte.js)
+// ══════════════════════════════════════════════════════
+const PAPER_SECRET_KEY='cdch_paper_secret';
+const _esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function savePaperSecret(){
+  const v=(document.getElementById('paper-secret')||{}).value||'';
+  if(!v.trim()) return;
+  try{ localStorage.setItem(PAPER_SECRET_KEY, v.trim()); }catch(e){}
+  loadPaperAuto();
+}
+function resetPaperSecret(){ try{ localStorage.removeItem(PAPER_SECRET_KEY); }catch(e){} loadPaperAuto(); }
+async function loadPaperAuto(){
+  const el=document.getElementById('paper-auto'); if(!el) return;
+  let secret=''; try{ secret=localStorage.getItem(PAPER_SECRET_KEY)||''; }catch(e){}
+  const head=`<div style="font-size:13px;font-weight:700;color:var(--gold);margin-bottom:4px">🤖 Paper trading automatique</div>`;
+  if(!secret){
+    el.innerHTML=`<div class="card">${head}<div style="font-size:11px;color:var(--dim);line-height:1.5;margin-bottom:8px">Entre le secret d'alerte (variable ALERT_SECRET de Vercel) pour afficher les paris enregistrés automatiquement par le serveur.</div>
+      <input type="password" id="paper-secret" placeholder="ALERT_SECRET" style="width:100%;padding:9px;border:1px solid var(--border);border-radius:8px;background:var(--sf);color:var(--text);font-size:13px">
+      <button onclick="savePaperSecret()" style="width:100%;margin-top:8px;padding:10px;background:var(--gold);color:#000;border:none;border-radius:8px;font-weight:700;cursor:pointer">Enregistrer</button></div>`;
+    return;
+  }
+  el.innerHTML=`<div class="card">${head}<div style="font-size:11px;color:var(--muted)">Chargement…</div></div>`;
+  try{
+    const r=await fetch('/api/paper?secret='+encodeURIComponent(secret),{cache:'no-store'});
+    if(r.status===401){ el.innerHTML=`<div class="card">${head}<div style="font-size:12px;color:var(--red)">Secret refusé.</div><button onclick="resetPaperSecret()" style="margin-top:8px;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer">Ressaisir le secret</button></div>`; return; }
+    const j=await r.json();
+    if(!j.enabled){ el.innerHTML=`<div class="card">${head}<div style="font-size:12px;color:var(--orange);line-height:1.5">Base de données non configurée côté serveur (Upstash). Voir les variables d'environnement Vercel.</div></div>`; return; }
+    const bets=j.bets||[];
+    const done=bets.filter(b=>b.status==='done');
+    const pend=bets.filter(b=>b.status==='pending').length;
+    const excl=bets.filter(b=>b.status==='void'||b.status==='norapport').length;
+    const n=done.length, p=done.filter(b=>b.placed).length;
+    const gain=done.reduce((s,b)=>s+(b.placed?(b.rapport||0):0),0);
+    const taux=n?Math.round(p/n*100):0, roi=n?((gain-n)/n*100):0, net=gain-n;
+    const col=n<10?'var(--muted)':(roi>=0?'var(--green)':'var(--red)');
+    const prog=Math.min(100,Math.round(n/150*100));
+    const fmtD=d=>String(d||'').length===8?`${d.slice(0,2)}/${d.slice(2,4)}`:'';
+    const rows=bets.slice(0,15).map(b=>{
+      const res=b.status==='done'?(b.placed?`<span style="color:var(--green)">Placé ${(b.rapport||0).toFixed(2)}€</span>`:'<span style="color:var(--red)">Non placé</span>')
+        :b.status==='pending'?'<span style="color:var(--muted)">⏳ en cours</span>':`<span style="color:var(--muted)">${b.status==='void'?'Annulé':'Rapport manquant'}</span>`;
+      return `<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:11px"><div><b>${fmtD(b.date)}</b> · ${_esc(b.id)} · #${_esc(b.numero)} ${_esc(b.nom)}<div style="font-size:10px;color:var(--muted)">${_esc(b.score)}pts 💚 · cote ${_esc(b.cote)} · ${_esc(b.hippodrome)}</div></div><div style="text-align:right;white-space:nowrap">${res}</div></div>`;
+    }).join('');
+    el.innerHTML=`<div class="card">${head}
+      <div style="font-size:10px;color:var(--muted);margin-bottom:10px;line-height:1.5">C1 score 5-7 · driver lambda · placé · 1€ — enregistrés par le serveur 5 à 12 min avant le départ, sans intervention de ta part.</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center">
+        <div><div style="font-size:20px;font-weight:700;font-family:var(--mono)">${n}</div><div style="font-size:9px;color:var(--muted)">réglés</div></div>
+        <div><div style="font-size:20px;font-weight:700;font-family:var(--mono)">${taux}%</div><div style="font-size:9px;color:var(--muted)">réussite</div></div>
+        <div><div style="font-size:20px;font-weight:700;font-family:var(--mono);color:${col}">${roi>=0?'+':''}${roi.toFixed(1)}%${n<10&&n>0?' ⚠️':''}</div><div style="font-size:9px;color:var(--muted)">ROI</div></div>
+      </div>
+      <div style="text-align:center;margin-top:8px;font-size:11px;color:var(--dim)">Solde net : <b style="color:${col}">${net>=0?'+':''}${net.toFixed(2)}€</b> · ${pend} en cours${excl?` · ${excl} exclus`:''}</div>
+      <div style="margin-top:10px;font-size:10px;color:var(--muted)">Progression vers 150 paris : ${n}/150</div>
+      <div style="height:8px;background:var(--border);border-radius:4px;overflow:hidden"><div style="height:100%;width:${prog}%;background:var(--gold)"></div></div>
+      ${rows?`<div style="margin-top:12px">${rows}</div>`:'<div style="margin-top:12px;font-size:11px;color:var(--muted);text-align:center">Aucun pari enregistré pour l\'instant.</div>'}
+      <div style="display:flex;gap:8px;margin-top:10px"><button onclick="loadPaperAuto()" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer;font-size:12px">↻ Actualiser</button><button onclick="resetPaperSecret()" style="padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--muted);cursor:pointer;font-size:12px">Secret</button></div>
+    </div>`;
+  }catch(e){
+    el.innerHTML=`<div class="card">${head}<div style="font-size:12px;color:var(--red)">Erreur : ${_esc(e.message)}</div></div>`;
+  }
 }
 
 // ══════════════════════════════════════════════════════
@@ -1403,7 +1465,11 @@ async function validerDate() {
         // Trot ATTELÉ uniquement — on exclut le monté et les autres disciplines
         if(!disc.includes('ATTELE')) continue;
         const cond  = c.categorieParticularite||c.conditions||'';
-        const heure = c.heureDepart?String(c.heureDepart).replace(/(\d{2})(\d{2})$/,'$1h$2'):'';
+        const heure = c.heureDepart
+          ? (String(c.heureDepart).length>=10
+              ? new Date(Number(c.heureDepart)).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Paris'}).replace(':','h')
+              : String(c.heureDepart).replace(/(\d{2})(\d{2})$/,'$1h$2'))
+          : '';
         const part  = c.nombreDeclaresPartants||c.nombrePartants;
         const isQ   = (c.libelle||'').toLowerCase().includes('quinté')||(c.categorieStatut||'').includes('QUINTE');
         S.allCourses.push({
@@ -1874,7 +1940,7 @@ async function lancerScan2() {
         return (a.numPmu||a.numero||0)-(b.numPmu||b.numero||0);
       });
 
-      S.e2Results.push({course,scored});
+      S.e2Results.push({course,scored,at:Date.now()});
 
       // Sauvegarde auto désactivée : le scan live n'alimente plus le bilan.
       // Les recommandations restent affichées à l'écran. Le bilan est alimenté
@@ -1930,12 +1996,12 @@ function renderScan2Results() {
     </div>`;
   }
 
-  for(const {course,scored,error} of S.e2Results){
+  for(const {course,scored,error,at} of S.e2Results){
     h+=`<div style="margin-bottom:24px">
       <div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin-bottom:10px">
         <div style="font-family:var(--serif);font-size:17px;font-weight:700;color:var(--gold)">${course.hippodrome} ${course.heure?'· '+course.heure:''}</div>
         <div style="font-size:13px;font-weight:600;margin-top:2px">${course.nom||'—'}</div>
-        <div style="font-size:11px;color:var(--muted);margin-top:2px">${course.id} · ${course.discipline} · ${course.distance}m · ${course.partants} partants${course.isQuinte?' · ⭐ Quinté+':''}</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px">${course.id} · ${course.discipline} · ${course.distance}m · ${course.partants} partants${course.isQuinte?' · ⭐ Quinté+':''}${at?' · 🕐 cotes de '+new Date(at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):''}</div>
       </div>`;
 
     if(error){
@@ -1977,6 +2043,7 @@ function renderScan2Results() {
             ${pos.map(x=>`<span class="chip" style="background:rgba(34,181,102,.12);color:var(--green);font-size:10px">✓ ${x.l}</span>`).join('')}
             ${neg.map(x=>`<span class="chip" style="background:rgba(192,56,56,.12);color:var(--red);font-size:10px">✗ ${x.l}</span>`).join('')}
             ${!pos.length&&!neg.length?`<span style="font-size:11px;color:var(--muted)">Données insuffisantes</span>`:''}
+            <div style="width:100%;font-size:9px;font-family:var(--mono);color:var(--muted);margin-top:6px;line-height:1.5">🔬 Cote réf. <b>${p.dernierRapportReference?.rapport??'—'}</b> ${p.dernierRapportReference?.favoris?'(fav ✓)':'(fav ✗)'} · Cote direct <b>${p.dernierRapportDirect?.rapport??'—'}</b> ${p.dernierRapportDirect?.favoris?'(fav ✓)':'(fav ✗)'}</div>
           </div>
         </div>`;
       });
