@@ -904,6 +904,26 @@ function updateAnalyse() {
   const b4CoteRows=coteBuckets.map(b=>b4Row(b.key,b4.cote[b.key])).join('');
   const b4CompRows=b4Row('4 pts lambda',b4.lamb)+b4Row('4 pts vedette',b4.star)+b4Row('5-7 pts lambda (réf.)',b4.ref57);
 
+  // ── Bilan C1 SIMPLE GAGNANT · driver lambda · par niveau de points (5, 6, 7, 8+) ──
+  const gAcc=()=>({c:0,p:0,g:0});
+  const gw={ lv:{'5':gAcc(),'6':gAcc(),'7':gAcc(),'8+':gAcc()}, s57:gAcc(), s5p:gAcc(), yr:{} };
+  done.forEach(a=>{
+    if(!a.raps) return;                       // même univers que le tableau détaillé du Bilan (rapports enregistrés)
+    const c1=(a.top3||[])[0]; if(!c1||c1.score==null) return;
+    const sc=Math.round(c1.score); if(sc<5) return;
+    if(critOf(a,c1.numero).includes('Driver top LeTrot')) return;   // 💚 lambda uniquement
+    const v=betMult(a,'C1_G'); if(v===null||v===undefined) return;
+    const add=g=>{ g.c++; if(v!==-1){ g.p++; g.g+=(v+1); } };
+    add(gw.lv[sc>=8?'8+':String(sc)]);
+    if(sc<=7) add(gw.s57);
+    add(gw.s5p);
+    const ym=(a.date||'').match(/\/(\d{4})$/); const yr=ym?ym[1]:'?';
+    if(!gw.yr[yr]) gw.yr[yr]=gAcc(); add(gw.yr[yr]);
+  });
+  const gwLevelRows=b4Row('5 pts',gw.lv['5'])+b4Row('6 pts',gw.lv['6'])+b4Row('7 pts',gw.lv['7'])+b4Row('8 pts et +',gw.lv['8+'])
+    +`<div style="height:6px"></div>`+b4Row('5-7 pts',gw.s57)+b4Row('5 pts et +',gw.s5p);
+  const gwYearRows=Object.keys(gw.yr).sort().map(y=>b4Row(y,gw.yr[y])).join('');
+
   // ── Volume par mois calendaire (C1 5-7pts, toutes cotes) — années pleines 2022-2025 ──
   const MOIS_NOMS=['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'];
   const volMoisYr={}; for(let m=0;m<12;m++) volMoisYr[m]={};
@@ -935,6 +955,17 @@ function updateAnalyse() {
 
   el.innerHTML = `
     <div id="panel-root"></div>
+    <div class="card" style="margin-top:14px">
+      <div style="font-size:13px;font-weight:600;margin-bottom:4px">🏆 C1 simple gagnant · driver lambda 💚 <span style="font-size:11px;color:var(--muted);font-weight:400">(mise 1€)</span></div>
+      <div style="font-size:11px;color:var(--dim);margin-bottom:10px;line-height:1.5">Réussite = le C1 <b>gagne</b> la course. Rapport = ce que paie le Simple Gagnant quand il gagne. ROI = réussite × rapport − 1. Toutes cotes confondues ; les courses sans rapports enregistrés sont exclues pour ne pas fausser le ROI.</div>
+      <div style="font-size:11px;font-weight:700;color:var(--gold);margin:4px 0 2px">Par niveau de points</div>
+      ${b4Hdr('Points')}
+      ${gwLevelRows}
+      <div style="font-size:11px;font-weight:700;color:var(--gold);margin:14px 0 2px">Par année — 5 pts et +</div>
+      ${b4Hdr('Année')}
+      ${gwYearRows}
+      <div style="font-size:10px;color:var(--muted);margin-top:10px;font-style:italic">⚠️ = moins de 20 paris (bruit). En simple gagnant la variance est forte (on perd plus souvent qu'on ne gagne) : il faut beaucoup de paris avant de conclure.</div>
+    </div>
     <div class="card" style="margin-top:14px">
       <div style="font-size:13px;font-weight:600;margin-bottom:4px">🔎 Bilan — C1 à 4 pts · driver lambda <span style="font-size:11px;color:var(--muted);font-weight:400">(C1 placé, mise 1€)</span></div>
       <div style="font-size:11px;color:var(--dim);margin-bottom:10px;line-height:1.5">C1 dont le score final est de <b>4 pts</b> (juste sous ta fenêtre 5-7), toutes cotes confondues. Même règle de calcul que le tableau de bord : un placé sans rapport enregistré est ignoré.</div>
