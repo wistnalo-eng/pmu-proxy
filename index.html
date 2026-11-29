@@ -484,6 +484,7 @@ function updateAnalyse() {
     const top = (a.top3||[]).map(p=>p.numero);
     const arr = (a.arrivee||'').split('-').map(n=>parseInt(n)).filter(n=>!isNaN(n));
     if (!arr.length) return null;
+    if (!a.raps) return null;   // course sans rapports enregistrés = ignorée (sinon ses pertes comptent mais pas ses gains)
     const c1=top[0], c2=top[1], c3=top[2];
     const arr2=arr.slice(0,2), arr3=arr.slice(0,3), arr4=arr.slice(0,4);
     const single=(h,type,win)=>{ if(h==null) return null; if(!win) return -1; const r=lireRapport(a,type,String(h)); return (r&&r>0)?r-1:null; };
@@ -506,6 +507,7 @@ function updateAnalyse() {
     switch(key){
       case 'C1_G': return single(c1,'SIMPLE_GAGNANT', arr[0]===c1);
       case 'C1_P': return single(c1,'SIMPLE_PLACE', arr3.includes(c1));
+      case 'C1_GP': { const g=single(c1,'SIMPLE_GAGNANT', arr[0]===c1); const pl=single(c1,'SIMPLE_PLACE', arr3.includes(c1)); if(g===null||pl===null) return null; return (g+pl)/2; }   // mise totale coupée moitié gagnant / moitié placé
       case 'LAMB_P6': {
         const c1cote = ((a.top3||[])[0]||{}).cote;
         if (c1cote==null || c1cote>=6) return null;            // hors plage cote → ignorée
@@ -855,11 +857,11 @@ function updateAnalyse() {
   const diagRow=obj=>diagYears.map(yr=>{ const d=obj[yr]; if(!d||!d.n) return '<div style="text-align:center;color:var(--border);font-family:var(--mono)">—</div>'; const roi=((d.gain-d.n)/d.n)*100; const col=roi>3?'var(--green)':(roi>=0?'var(--orange)':'var(--red)'); return `<div style="text-align:center"><div style="font-family:var(--mono);font-weight:700;font-size:13px;color:${col}">${roi>=0?'+':''}${roi.toFixed(0)}%</div><div style="font-size:9px;color:var(--muted)">${Math.round(d.pl/d.n*100)}%·${d.n}</div></div>`; }).join('');
 
   // ── Données du tableau de bord unifié (multi-paris, 5-7 pts, toutes cotes) ──
-  const PBETS=['C1_G','C2_G','C3_G','C1_P','C2_P','C3_P','CG_12','CG_13','CG_23','CP_12','CP_13','CP_23'];
+  const PBETS=['C1_G','C1_GP','C2_G','C3_G','C1_P','C2_P','C3_P','CG_12','CG_13','CG_23','CP_12','CP_13','CP_23'];
   const _panel=[];
   done.forEach(a=>{
     const c1=(a.top3||[])[0]; if(!c1||c1.score==null) return;
-    const scp=Math.round(c1.score); if(scp<5||scp>7) return;
+    const scp=Math.round(c1.score); if(scp<5) return;
     const cote=c1.cote; if(!cote||cote<=0) return;
     const arr=(a.arrivee||'').split('-').map(n=>parseInt(n)).filter(n=>!isNaN(n)); if(!arr.length) return;
     const ym=(a.date||'').match(/\/(\d{4})$/); const yr=ym?ym[1]:'?';
@@ -927,7 +929,7 @@ function updateAnalyse() {
   // ── Volume par mois calendaire (C1 5-7pts, toutes cotes) — années pleines 2022-2025 ──
   const MOIS_NOMS=['Jan','Fév','Mar','Avr','Mai','Juin','Juil','Août','Sep','Oct','Nov','Déc'];
   const volMoisYr={}; for(let m=0;m<12;m++) volMoisYr[m]={};
-  _panel.forEach(r=>{ const d=new Date(r.ts); const m=d.getMonth(); if(!volMoisYr[m][r.yr]) volMoisYr[m][r.yr]=0; volMoisYr[m][r.yr]++; });
+  _panel.forEach(r=>{ if(r.scp>7) return; const d=new Date(r.ts); const m=d.getMonth(); if(!volMoisYr[m][r.yr]) volMoisYr[m][r.yr]=0; volMoisYr[m][r.yr]++; });
   const FULL_YEARS=['2022','2023','2024','2025'];
   const volRows=MOIS_NOMS.map((nom,m)=>{
     const yrsPresent=FULL_YEARS.filter(y=>volMoisYr[m][y]!==undefined);
@@ -951,7 +953,7 @@ function updateAnalyse() {
   const _pf=(window.__PSTATE&&window.__PSTATE.fixe)||false;
   const _pp=(window.__PSTATE&&window.__PSTATE.pct)||2;
   const _pv=(window.__PSTATE&&window.__PSTATE.view)||'reel';
-  window.__PSTATE={bet:_pb,fixe:_pf,pct:_pp,view:_pv,years:{'2022':1,'2023':1,'2024':1,'2025':1,'2026':1},vedette:1,lambda:1,cotes:{lt25:1,'25_4':1,'4_6':1,'6_10':1,gt10:1},parts:{'8_11':1,'12_14':1,'15p':1},pts:{'5':1,'6':1,'7':1}};
+  window.__PSTATE={bet:_pb,fixe:_pf,pct:_pp,view:_pv,years:{'2022':1,'2023':1,'2024':1,'2025':1,'2026':1},vedette:1,lambda:1,cotes:{lt25:1,'25_4':1,'4_6':1,'6_10':1,gt10:1},parts:{'8_11':1,'12_14':1,'15p':1},pts:{'5':1,'6':1,'7':1,'8':0}};
 
   el.innerHTML = `
     <div id="panel-root"></div>
@@ -1120,7 +1122,7 @@ function pPill(active,label,onclick){ return `<button onclick="${onclick}" style
 function pTog(cat,key){ const S=window.__PSTATE; if(!S)return; S[cat][key]=S[cat][key]?0:1; renderPanel(); }
 function pTogK(key){ const S=window.__PSTATE; if(!S)return; S[key]=S[key]?0:1; renderPanel(); }
 function pAllYears(){ const S=window.__PSTATE; if(!S)return; const YS=['2022','2023','2024','2025','2026']; const all=YS.every(y=>S.years[y]); YS.forEach(y=>S.years[y]=all?0:1); renderPanel(); }
-function pAllPts(){ const S=window.__PSTATE; if(!S)return; const PS=['5','6','7']; const all=PS.every(k=>S.pts[k]); PS.forEach(k=>S.pts[k]=all?0:1); renderPanel(); }
+function pAllPts(){ const S=window.__PSTATE; if(!S)return; const PS=['5','6','7','8']; const all=PS.every(k=>S.pts[k]); PS.forEach(k=>S.pts[k]=all?0:1); renderPanel(); }
 function pSetFixe(v){ if(!window.__PSTATE)return; window.__PSTATE.fixe=v; renderPanel(); }
 function pSetPct(v){ if(!window.__PSTATE)return; window.__PSTATE.pct=v; renderPanel(); }
 function pSetBet(v){ if(!window.__PSTATE)return; window.__PSTATE.bet=v; renderPanel(); }
@@ -1136,16 +1138,18 @@ function renderPanel(){
     if(!r.star && !S.lambda) return false;
     if(!S.cotes[r.cb]) return false;
     if(!S.parts[r.pb]) return false;
-    if(!S.pts[String(r.scp)]) return false;
+    if(!S.pts[r.scp>=8?'8':String(r.scp)]) return false;
     return true;
   });
   // Stats du pari sélectionné (v = net : rap-1 si gagné, -1 si perdu, null si non jouable)
   let played=0, wins=0, sumNet=0, sumRapWin=0;
+  const leg={g:{w:0,s:0,net:0},p:{w:0,s:0,net:0}};   // détail des 2 jambes quand le pari = gagnant + placé
   const cap0=1000, pct=S.pct/100; let cap=cap0; const traj=[cap0];
   rows.forEach(r=>{
     const v=r.b?r.b[bk]:null;
     if(v===null||v===undefined) return;
     played++;
+    if(bk==='C1_GP'){ const g=r.b.C1_G, pl=r.b.C1_P; if(g!==-1){ leg.g.w++; leg.g.s+=(g+1); } if(pl!==-1){ leg.p.w++; leg.p.s+=(pl+1); } leg.g.net+=g; leg.p.net+=pl; }
     if(v!==-1){ wins++; sumRapWin+=(v+1); }
     sumNet+=v;
     const stake=S.fixe?cap0*pct:cap*pct; cap+=stake*v; if(cap<0)cap=0; traj.push(cap);
@@ -1154,6 +1158,9 @@ function renderPanel(){
   const rapMoy=wins?sumRapWin/wins:0;
   const roi=played?(sumNet/played*100):0;
   const growth=(cap-cap0)/cap0*100;
+  const isGP=(bk==='C1_GP');
+  const legRow=(nom,L)=>`<div style="display:grid;grid-template-columns:1.1fr 0.8fr 0.9fr 1fr;gap:4px;font-size:11px;text-align:center;padding:5px 0;border-bottom:1px solid var(--border)"><div style="text-align:left;font-weight:700">${nom}</div><div style="font-family:var(--mono)">${played?Math.round(L.w/played*100):0}%</div><div style="font-family:var(--mono)">${L.w?(L.s/L.w).toFixed(2):'0.00'}€</div><div style="font-family:var(--mono);font-weight:700;color:${L.net>=0?'var(--green)':'var(--red)'}">${played?((L.net/played*100)>=0?'+':'')+(L.net/played*100).toFixed(1):'0.0'}%</div></div>`;
+  const legHtml=isGP&&played?`<div style="margin-top:8px"><div style="font-size:9px;color:var(--muted);margin-bottom:3px">Détail des deux jambes (mise coupée moitié / moitié)</div><div style="display:grid;grid-template-columns:1.1fr 0.8fr 0.9fr 1fr;gap:4px;font-size:9px;color:var(--muted);font-weight:600;text-align:center;border-bottom:1px solid var(--border);padding-bottom:3px"><div style="text-align:left">Jambe</div><div>Réussite</div><div>Rapport</div><div>ROI</div></div>${legRow('Gagnant',leg.g)}${legRow('Placé',leg.p)}</div>`:'';
   let peak=cap0,maxdd=0; traj.forEach(v=>{ if(v>peak)peak=v; const dd=peak>0?(peak-v)/peak*100:0; if(dd>maxdd)maxdd=dd; });
   const W=320,H=110;
   const view=S.view||'reel';
@@ -1203,7 +1210,7 @@ function renderPanel(){
     if(view==='distrib' && played<5) extraInfo='<div style="font-size:10px;color:var(--muted);text-align:center;margin-top:6px">Pas assez de paris (min. 5) pour simuler une distribution.</div>';
   }
 
-  const betLabels={C1_G:'C1 gagnant',C2_G:'C2 gagnant',C3_G:'C3 gagnant',C1_P:'C1 placé',C2_P:'C2 placé',C3_P:'C3 placé',CG_12:'Couplé gagnant 1-2',CG_13:'Couplé gagnant 1-3',CG_23:'Couplé gagnant 2-3',CP_12:'Couplé placé 1-2',CP_13:'Couplé placé 1-3',CP_23:'Couplé placé 2-3'};
+  const betLabels={C1_G:'C1 gagnant',C2_G:'C2 gagnant',C3_G:'C3 gagnant',C1_P:'C1 placé',C1_GP:'C1 gagnant + placé (même mise)',C2_P:'C2 placé',C3_P:'C3 placé',CG_12:'Couplé gagnant 1-2',CG_13:'Couplé gagnant 1-3',CG_23:'Couplé gagnant 2-3',CP_12:'Couplé placé 1-2',CP_13:'Couplé placé 1-3',CP_23:'Couplé placé 2-3'};
   const betSel=`<select onchange="pSetBet(this.value)" style="width:100%;padding:10px;font-size:14px;border-radius:8px;border:1px solid var(--border);background:var(--sf);color:var(--text);-webkit-appearance:none;appearance:none">${Object.keys(betLabels).map(k=>`<option value="${k}"${k===bk?' selected':''}>${betLabels[k]}</option>`).join('')}</select>`;
   const YS=['2022','2023','2024','2025','2026'];
   const yTog=YS.map(y=>pPill(S.years[y],y,`pTog('years','${y}')`)).join('')+pPill(YS.every(y=>S.years[y]),'Tous',`pAllYears()`);
@@ -1212,7 +1219,7 @@ function renderPanel(){
   const cTog=Object.keys(cL).map(k=>pPill(S.cotes[k],cL[k],`pTog('cotes','${k}')`)).join('');
   const pL={'8_11':'8-11','12_14':'12-14','15p':'15+'};
   const pTog2=Object.keys(pL).map(k=>pPill(S.parts[k],pL[k],`pTog('parts','${k}')`)).join('');
-  const ptsTog=['5','6','7'].map(k=>pPill(S.pts[k],k+' pts',`pTog('pts','${k}')`)).join('')+pPill(['5','6','7'].every(k=>S.pts[k]),'Tous',`pAllPts()`);
+  const ptsTog=['5','6','7','8'].map(k=>pPill(S.pts[k],(k==='8'?'8+':k)+' pts',`pTog('pts','${k}')`)).join('')+pPill(['5','6','7','8'].every(k=>S.pts[k]),'Tous',`pAllPts()`);
   const sTog=pPill(S.fixe,'Mise fixe',`pSetFixe(true)`)+pPill(!S.fixe,'% BK composé',`pSetFixe(false)`);
   const pctTog=[1,2,3,4,5].map(v=>pPill(S.pct===v,v+'%',`pSetPct(${v})`)).join('');
   const vTog=pPill(view==='reel','Trajectoire réelle',`pSetView('reel')`)+pPill(view==='distrib','Distribution (Monte Carlo)',`pSetView('distrib')`);
@@ -1230,11 +1237,12 @@ function renderPanel(){
     <div style="${lbl}">SYSTÈME DE MISE</div><div>${sTog}</div>
     <div style="margin-top:4px">${pctTog}</div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;text-align:center;margin:16px 0 4px">
-      <div style="background:var(--sf);border-radius:8px;padding:11px"><div style="font-family:var(--mono);font-size:19px;font-weight:700">${taux}%</div><div style="font-size:9px;color:var(--muted)">réussite</div></div>
-      <div style="background:var(--sf);border-radius:8px;padding:11px"><div style="font-family:var(--mono);font-size:19px;font-weight:700">${rapMoy.toFixed(2)}€</div><div style="font-size:9px;color:var(--muted)">rapport moy</div></div>
+      <div style="background:var(--sf);border-radius:8px;padding:11px"><div style="font-family:var(--mono);font-size:19px;font-weight:700">${taux}%</div><div style="font-size:9px;color:var(--muted)">${isGP?'placé (au moins)':'réussite'}</div></div>
+      <div style="background:var(--sf);border-radius:8px;padding:11px"><div style="font-family:var(--mono);font-size:19px;font-weight:700">${rapMoy.toFixed(2)}€</div><div style="font-size:9px;color:var(--muted)">${isGP?'retour moy/€ si placé':'rapport moy'}</div></div>
       <div style="background:var(--sf);border-radius:8px;padding:11px;border:1px solid var(--gold)"><div style="font-family:var(--mono);font-size:19px;font-weight:700;color:${roi>=0?'var(--green)':'var(--red)'}">${roi>=0?'+':''}${roi.toFixed(1)}%</div><div style="font-size:9px;color:var(--muted)">ROI flat</div></div>
     </div>
-    <div style="font-size:11px;color:var(--dim);text-align:center;margin-bottom:2px">${played} paris · ${rows.length} filtré · base ${P.length} · ${cap0}€ → <b style="color:${cap>=cap0?'var(--green)':'var(--red)'}">${Math.round(cap)}€</b> (${growth>=0?'+':''}${growth.toFixed(0)}%) · DD ${maxdd.toFixed(0)}%</div>
+    ${legHtml}
+    <div style="font-size:11px;color:var(--dim);text-align:center;margin-bottom:2px;margin-top:8px">${played} paris · ${rows.length} filtré · base ${P.length} · ${cap0}€ → <b style="color:${cap>=cap0?'var(--green)':'var(--red)'}">${Math.round(cap)}€</b> (${growth>=0?'+':''}${growth.toFixed(0)}%) · DD ${maxdd.toFixed(0)}%</div>
     <div style="${lbl}">VUE</div><div>${vTog}</div>
     ${svg}
     ${extraInfo}
